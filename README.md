@@ -1,6 +1,8 @@
 # pi-tmux-scrollback
 
-Use tmux copy mode on [pi](https://github.com/earendil-works/pi)'s fullscreen transcript. Press `prefix-[` in a pi pane and you get the whole conversation in normal tmux copy mode: scroll, search with `/` and `?`, jump with `n` and `N`, select and yank with your own copy-mode bindings, and press `q` to return to pi.
+Keyboard copy mode for [pi](https://github.com/earendil-works/pi)'s fullscreen transcript in tmux. Press `prefix-[` in a pi pane, the same key as tmux copy mode, and move through the whole conversation with vi keys: search with `/` and `?`, jump between matches with `n` and `p`, select with `v` or `V`, and yank with `y` into your clipboard and the tmux paste buffer. Press `q` to return to pi.
+
+Copy mode runs inside pi and drives pi's own selection, search and clipboard. It opens in about a millisecond and keeps no second copy of the transcript.
 
 ## The problem
 
@@ -15,11 +17,11 @@ If you run pi inside tmux, you have to pick one of two broken setups.
 
 Each time, you watch the entire conversation scroll past from top to bottom, and the longer the session, the longer it takes. Pi users have reported this upstream ([#1231](https://github.com/earendil-works/pi/issues/1231), [#6050](https://github.com/earendil-works/pi/issues/6050), [#9255](https://github.com/earendil-works/pi/issues/9255)). A fix ([#12275](https://github.com/earendil-works/pi/pull/12275)) was closed without being merged. No tmux setting helps, because the pane really does change size.
 
-**Fullscreen mode: `prefix-[` stops working.** Fullscreen mode, pi's default, fixes the flicker. Pi draws on the terminal's alternate screen, the same way vim and less do, and on a resize it repaints only the visible rows. But the alternate screen has no scrollback. In a fullscreen pi pane, tmux's `prefix-[` opens copy mode over the visible rows and nothing else. You can no longer scroll back to an earlier answer, search for an error message from ten minutes ago, or yank a command the agent ran.
+**Fullscreen mode: `prefix-[` stops working.** Fullscreen mode, pi's default, fixes the flicker. Pi draws on the terminal's alternate screen, the same way vim and less do, and on a resize it repaints only the visible rows. But the alternate screen has no scrollback. In a fullscreen pi pane, tmux's `prefix-[` opens copy mode over the visible rows and nothing else. You can no longer scroll back to an earlier answer, search for an error message from ten minutes ago, or yank a command the agent ran with the keyboard.
 
-Pi has its own scroll keys in fullscreen mode (`PageUp`, `PageDown`, `ctrl+shift+f` to search). They work, but they are not tmux copy mode: no vi motions, no `/` and `?` with your tmux search settings, and no yank into your clipboard pipe.
+Pi has its own tools in fullscreen mode: scroll keys (`PageUp`, `PageDown`), search (`ctrl+shift+f`), and copy-on-select with the mouse. They work, but there is no way to select and copy with the keyboard, and `prefix-[`, the key your hands already know, does nothing useful.
 
-**The fix: fullscreen mode, plus copy mode over the full transcript.** With this extension, you keep fullscreen mode, so a resize repaints one screen instead of the whole transcript. And `prefix-[` opens tmux copy mode over the entire conversation, with the same keys you use in every other pane.
+**The fix: fullscreen mode, plus keyboard copy mode over the full transcript.** With this extension, you keep fullscreen mode, so a resize repaints one screen instead of the whole transcript. And `prefix-[` opens a vi copy mode over the entire conversation, with the keys you use in every other pane.
 
 ![Copy mode over pi's fullscreen transcript: search highlights and the match counter](demo.gif)
 
@@ -37,65 +39,61 @@ bind-key [ if-shell -F '#{&&:#{@pi_scrollback},#{m/r:^(node|bun|pi)$,#{pane_curr
 
 In every pane that isn't running pi with this extension, the binding runs plain `copy-mode`, so `prefix-[` works as before. If pi starts in fullscreen mode and the binding is missing, the extension shows the line to add.
 
-### Optional: tmux settings that make search nicer
-
-These are ordinary tmux settings, not part of the extension. They apply to copy mode in every pane.
-
-```tmux
-setw -g mode-keys vi
-# p for the previous match, next to n
-bind-key -T copy-mode-vi p send-keys -X search-reverse
-# Every match in one color, the current match in another
-set -g copy-mode-match-style 'fg=black,bg=yellow'
-set -g copy-mode-current-match-style 'fg=black,bg=colour208'
-# Copy the selection to the macOS clipboard
-bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel "pbcopy"
-```
-
 ## Usage
 
-| Key | Action (vi mode-keys) |
+| Key | Action |
 | --- | --- |
-| `prefix-[` | Open copy mode over the whole transcript |
-| `/` and `?` | Search down and up |
-| `n` and `N` | Next and previous match, in the direction of the last search |
-| `g` and `G` | Top and bottom of the transcript |
-| `v`, then `y` | Select, then copy |
-| `q` | Return to pi |
+| `prefix-[` | Enter copy mode, with the cursor on the last visible row. Press it again to leave |
+| `h` `j` `k` `l`, arrows | Move by cell and row. A number repeats the move: `5k` |
+| `w` `b` `e`, `W` `B` `E` | Next word, previous word, end of word |
+| `0` `^` `$` | Start of the row, first non-blank, end of the row |
+| `ctrl+u` `ctrl+d`, `ctrl+b` `ctrl+f` | Half a page and a full page, up and down |
+| `g` `G` | Top and bottom of the transcript |
+| `H` `M` `L` | Top, middle and bottom of the screen |
+| `/` and `?` | Search down and up. Enter runs the search; an empty search repeats the last one |
+| `n`, and `N` or `p` | Next match, and previous match, in the direction of the last search |
+| `v` or `space`, `V` | Start a character selection, or a line selection |
+| `y` or `Enter` | Copy the selection to the clipboard and the tmux paste buffer, then leave |
+| `q`, `Escape` or `ctrl+c` | Leave without copying. In the search prompt, `Escape` cancels the search only |
+
+Pi's footer shows `COPY MODE`, the cursor row, and the last search with its match count, such as `ECONNREFUSED 3 of 75`. Every match is highlighted, and the current one stands out. The mouse keeps working while copy mode is open.
 
 ## How it works
 
-1. `prefix-[` in a pi pane sends F20 to pi instead of entering copy mode. No keyboard has an F20 key, so it never collides with a real keypress. The binding checks a pane option that the extension sets (`@pi_scrollback`) and that the pane still runs pi, so a pi that crashed without cleaning up never sends F20 to your shell.
-2. The extension catches F20 and renders the full transcript, with its colors, at the pi pane's width.
-3. It prints that output into a pane in a hidden tmux session (`_pi-scrollback`), sized to match the pi pane so lines wrap the same way.
-4. It runs `tmux copy-mode -s <hidden pane> -t <pi pane>`. Since tmux 3.2, copy mode can show another pane's content, so copy mode opens right where pi is, over the full history.
+1. `prefix-[` in a pi pane sends F20 to pi instead of entering tmux copy mode. No keyboard has an F20 key, so it never collides with a real keypress. The binding checks a pane option that the extension sets (`@pi_scrollback`) and that the pane still runs pi, so a pi that crashed without cleaning up never sends F20 to your shell.
+2. The extension catches F20 and starts copy mode inside pi. From then on it handles every key itself, so nothing reaches pi's editor.
+3. Each key moves a cursor over the rows of pi's transcript view. The extension draws the cursor and the selection with pi's own selection highlight, scrolls pi's view to keep the cursor visible, runs `/` and `?` through pi's transcript search, and copies with pi's clipboard code (the native clipboard, or OSC 52). It also runs `tmux set-buffer`, so `prefix-]` pastes what you yanked.
+4. On exit it clears the selection and closes the search. If pi was following new output when you started, it scrolls back to the end.
 
-In regular mode, pi's output is already in tmux's scrollback, so the extension opens plain copy mode.
+In regular mode, pi's output is already in tmux's scrollback, so the binding opens plain tmux copy mode.
+
+### Fallback
+
+Pi's selection and search are private in pi-tui. If a pi update renames or reshapes a member the extension uses, the extension warns once and falls back to the method from v0.1: it prints the transcript into a pane in a short-lived hidden tmux session (`_pi-scrollback-<pid>-<n>`), opens tmux copy mode over that pane with `copy-mode -s`, and kills the session as soon as copy mode has taken the history. The test suite runs the extension against the pi installed on the machine as well as the dev dependency, so a breaking pi update shows up as a failing test.
 
 ## Requirements
 
-- tmux 3.2 or later (for `copy-mode -s`).
+- tmux. The fallback needs tmux 3.2 or later, for `copy-mode -s`.
 - pi in fullscreen mode, the default. The setting is `"tuiMode": "fullscreen"` in `~/.pi/agent/settings.json`.
 
 ## Limitations
 
-- **Snapshot.** Copy mode shows the transcript as it was when you pressed `prefix-[`. Output that arrives later appears the next time you press it.
+- **Vi keys only.** Copy mode follows tmux's `copy-mode-vi` table. The emacs table, rectangle selection, `f` and `t` jumps, and marks are not implemented.
 - **Copy mode shows what pi shows.** Tool output that pi has collapsed (`... (11 earlier lines, ctrl+o to expand)`) stays collapsed. Press `ctrl+o` in pi first to expand it, then `prefix-[`.
-- **Images are blank lines.** Inline images are not text, so tmux can't scroll them.
-- **Uses a private pi-tui method.** The full transcript comes from `getPrimaryScrollView`, which is not public API. If a pi update removes it, the extension warns once and falls back to copy mode over the visible screen. The test suite checks the method against the installed pi, so a breaking update shows up as a failing test.
-- **One hidden session.** `_pi-scrollback` appears in `prefix-s`. It holds one idle window, plus one window per pi pane that has used copy mode. A pane's window is removed when its pi exits.
+- **Rows are display rows.** A long line that pi wraps over three rows is three rows for `j` and `k`, the same as tmux copy mode over wrapped output.
+- **Uses private pi-tui members.** See [Fallback](#fallback).
 
 ## Alternatives
 
-- **Pi's built-in keys.** `PageUp`/`PageDown`, `ctrl+shift+f` (search), `ctrl+up`/`ctrl+down` (previous and next prompt), `ctrl+home`/`ctrl+end`. More can be bound in `keybindings.json`.
-- **[pi-copy-mode](https://www.npmjs.com/package/pi-copy-mode).** A vim-style copy mode built inside pi, with annotations and reactions. Use it if you want copy mode outside tmux.
+- **Pi's built-in keys.** `PageUp`/`PageDown`, `ctrl+shift+f` (search), `ctrl+up`/`ctrl+down` (previous and next prompt), `ctrl+home`/`ctrl+end`, and copy-on-select with the mouse. More can be bound in `keybindings.json`.
+- **[pi-copy-mode](https://www.npmjs.com/package/pi-copy-mode).** A larger vim-style copy mode inside pi, with annotations and reactions, opened from inside pi instead of with `prefix-[`. Use it if you want copy mode outside tmux.
 - **Regular mode** (`"tuiMode": "regular"`). Keeps tmux scrollback, but pi reprints the whole transcript on every resize.
 
 ## Development
 
 ```bash
 npm install
-npm test          # unit tests; the tmux tests run only inside tmux
+npm test          # unit and contract tests; the tmux tests run only inside tmux
 npm run typecheck
 pi -e ./index.ts  # try it without installing
 ```
