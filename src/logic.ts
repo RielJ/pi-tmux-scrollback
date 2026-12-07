@@ -15,10 +15,13 @@ const isImageLine = (line: string): boolean => IMAGE_PREFIXES.some((prefix) => l
 export const TRIGGER = "\x1b[34~";
 /** Pane option the tmux binding checks. Set while pi with this extension runs in the pane. */
 export const PANE_OPTION = "@pi_scrollback";
-/** Hidden tmux session that holds one replay pane per pi pane. */
+/** Prefix of the short-lived tmux session the fallback replays the transcript into. */
 export const HIDDEN_SESSION = "_pi-scrollback";
-/** `sleep` keeps the replay pane alive while copy mode reads it. Max signed 32-bit seconds. */
-const FOREVER = "2147483647";
+/**
+ * How long the replay pane idles after printing. The caller kills the session as soon as
+ * copy-mode -s returns; the timeout only cleans up after a pi that died mid-press.
+ */
+const IDLE_SECONDS = "60";
 
 /**
  * The prefix-[ binding for tmux.conf. It sends the trigger only when the pane has the option set
@@ -37,7 +40,7 @@ export type TranscriptSource = (width: number) => readonly string[];
 /**
  * Pi's fullscreen TUI keeps the whole transcript in its primary scroll view and draws only the
  * visible slice. `getPrimaryScrollView` is private in pi-tui, so this checks its shape at runtime
- * and returns undefined when a pi update changes it; the caller then falls back to copy-mode.
+ * and returns undefined when a pi update changes it. Used only by the replay fallback.
  */
 export function transcriptSource(tui: TUI): TranscriptSource | undefined {
 	if (tui.mode !== "fullscreen" || !("getPrimaryScrollView" in tui)) return undefined;
@@ -62,21 +65,21 @@ export function toReplay(lines: readonly string[]): string {
 	return `${text.join("\r\n")}\x1b[0m`;
 }
 
-/** Window name in the hidden session for one pi pane, e.g. `%12` -> `pane-12`. */
-export function replayWindowName(pane: string): string {
-	return `pane-${pane.replace(/^%/, "")}`;
+/** Name of the replay session for one press, unique per pi process and press. */
+export function replaySessionName(pid: number, press: number): string {
+	return `${HIDDEN_SESSION}-${pid}-${press}`;
 }
 
 /**
  * Shell command for the replay pane. It waits on `<channel>-go` so the caller can size the window
  * first (lines would wrap at the wrong width otherwise), prints the transcript, deletes the file,
- * signals `<channel>-done`, then idles so copy mode can keep reading the pane.
+ * signals `<channel>-done`, then idles briefly until the caller kills the session.
  */
 export function replayCommand(file: string, channel: string): string {
 	const go = shellQuote(`${channel}-go`);
 	const done = shellQuote(`${channel}-done`);
 	const path = shellQuote(file);
-	return `tmux wait-for ${go}; stty -echo; cat ${path}; rm -f ${path}; tmux wait-for -S ${done}; exec sleep ${FOREVER}`;
+	return `tmux wait-for ${go}; stty -echo; cat ${path}; rm -f ${path}; tmux wait-for -S ${done}; exec sleep ${IDLE_SECONDS}`;
 }
 
 export function shellQuote(value: string): string {

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
@@ -12,13 +11,14 @@ import {
 	historyLimit,
 	PANE_OPTION,
 	replayCommand,
-	replayWindowName,
+	replaySessionName,
 	shellQuote,
 	TMUX_BINDING,
 	toReplay,
 	TRIGGER,
 	transcriptSource,
 } from "../src/logic.ts";
+import { fakeTerminal, PI_TUI_BUILDS } from "./pi-tui.ts";
 
 const inTmux = Boolean(process.env.TMUX);
 
@@ -30,8 +30,8 @@ describe("toReplay", () => {
 });
 
 describe("tmux helpers", () => {
-	it("names one replay window per pane", () => {
-		assert.equal(replayWindowName("%12"), "pane-12");
+	it("names one replay session per press", () => {
+		assert.equal(replaySessionName(4242, 3), "_pi-scrollback-4242-3");
 	});
 	it("quotes the path, prints it, deletes it, then idles", () => {
 		assert.equal(shellQuote("/tmp/it's"), `'/tmp/it'\\''s'`);
@@ -90,27 +90,10 @@ describe("transcriptSource", () => {
 		assert.equal(transcriptSource({ mode: "fullscreen" } as unknown as TUI), undefined);
 	});
 
-	/** The pi-tui inside an installed pi, when one exists, so a pi update that moves internals fails here. */
-	const installedTui = (): string | undefined => {
-		const versionFile = join(homedir(), ".pi/agent/install/current-version");
-		if (!existsSync(versionFile)) return undefined;
-		const version = readFileSync(versionFile, "utf8").trim();
-		const entry = join(homedir(), `.pi/agent/install/releases/${version}/node_modules/@earendil-works/pi-tui/dist/index.js`);
-		return existsSync(entry) ? entry : undefined;
-	};
-
-	for (const [label, specifier] of [
-		["dev dependency", "@earendil-works/pi-tui"],
-		["installed pi", installedTui()],
-	] as const) {
+	for (const [label, specifier] of PI_TUI_BUILDS) {
 		it(`reads the whole transcript, not just the visible rows (${label})`, { skip: specifier === undefined }, async () => {
 			const mod = await import(specifier!);
-			const terminal = {
-				columns: 40, rows: 5, kittyProtocolActive: false,
-				start() {}, stop() {}, write() {}, moveBy() {}, hideCursor() {}, showCursor() {},
-				clearLine() {}, clearFromCursor() {}, clearScreen() {}, setTitle() {},
-				drainInput: async () => {}, setProgress() {},
-			};
+			const terminal = fakeTerminal(40, 5);
 			const tui = new mod.TuiAltScreen(terminal);
 			for (let i = 0; i < 50; i++) tui.addChild(new mod.Text(`line ${i}`, 0, 0));
 			const source = transcriptSource(tui);

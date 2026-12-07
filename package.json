@@ -1,7 +1,7 @@
 {
   "name": "pi-tmux-scrollback",
-  "version": "0.1.0",
-  "description": "Use tmux copy mode (prefix-[, / and ? search, yank) on pi's fullscreen transcript",
+  "version": "0.2.0",
+  "description": "Keyboard copy mode (prefix-[, vi keys, / and ? search, yank) over pi's fullscreen transcript in tmux",
   "keywords": [
     "pi-package",
     "pi-extension",
