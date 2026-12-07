@@ -27,7 +27,7 @@ export interface PiScreen {
 	snapshot(): Snapshot;
 	/** True while the view sticks to new output (scrolled to the bottom). */
 	isFollowing(): boolean;
-	/** Scroll so `row` is visible: the least needed, or a third down like pi's own search. */
+	/** Scroll so `row` is visible: the least needed, or a third down like pi's own search. Stops following. */
 	reveal(row: number, how: "nearest" | "center"): void;
 	highlight(range: Range | undefined): void;
 	/** Search with pi's transcript search and make the match after (or before) `from` current. */
@@ -191,7 +191,11 @@ export function piScreen(tui: TUI): PiScreen | undefined {
 			const v = view();
 			const top = v.scrollTop;
 			const height = Math.max(1, v.viewportHeight);
-			if (row >= top && row < top + height) return;
+			if (row >= top && row < top + height) {
+				// Already visible: stay put, but stop following so new output doesn't move the view.
+				if (v.isFollowingEnd) v.scrollTo(top);
+				return;
+			}
 			if (how === "center") v.scrollTo(Math.max(0, row - Math.floor(height / 3)));
 			else if (row < top) v.scrollTo(row);
 			else v.scrollTo(row - height + 1);

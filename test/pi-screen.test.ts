@@ -54,6 +54,18 @@ describe("piScreen", () => {
 			tui.renderNow();
 			assert.equal(tui.activeSearch.selectedIndex, backward?.index, "pi keeps copy mode's current match");
 
+			// Revealing a row that is already visible still stops following, so new output doesn't move the view.
+			screen.closeSearch();
+			screen.scrollToEnd();
+			tui.renderNow();
+			assert.equal(screen.isFollowing(), true);
+			const atEnd = screen.snapshot();
+			screen.reveal(atEnd.viewportTop + atEnd.viewportHeight - 1, "nearest");
+			assert.equal(screen.isFollowing(), false);
+			for (let i = 50; i < 55; i++) transcript.addChild(new mod.Text(`line ${i}`, 0, 0));
+			tui.renderNow();
+			assert.equal(screen.snapshot().viewportTop, atEnd.viewportTop, "view held still while new output arrived");
+
 			// Scrolling and selection go through pi's own view and selection text.
 			screen.reveal(0, "nearest");
 			assert.equal(screen.snapshot().viewportTop, 0);
